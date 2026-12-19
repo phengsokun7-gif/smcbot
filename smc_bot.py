@@ -30,7 +30,7 @@ SOURCE = os.getenv("SOURCE", "twelvedata")
 SYMBOL = os.getenv("SYMBOL", "XAU/USD" if SOURCE == "twelvedata" else "XAUUSD")
 TF = os.getenv("TF", "M15")  # M1 M5 M15 M30 H1 H4 D1
 TD_API_KEY = os.getenv("TD_API_KEY", "57a84b9272a14b7cae4455ada145c467")
-TG_TOKEN = os.getenv("TG_TOKEN", "9123294076:AAGiSIyALipW3_EpDaNkDcVudiYg8y6D89M")
+TG_TOKEN = os.getenv("TG_TOKEN", "9123294076:AAGiSIyALipW3_EpDaNkDcVudi-Yg8y6D89M")
 TG_CHAT_ID = os.getenv("TG_CHAT_ID", "-5407580191")
 POLL_SECONDS = int(os.getenv("POLL_SECONDS", "60"))
 BARS = 300
@@ -170,7 +170,14 @@ def analyze(D):
             if o["d"] < 0 and D[k]["c"] > o["hi"]:
                 return False
         return True
-    obs = [o for o in obs if alive_ob(o)][-4:]
+    obs = [o for o in obs if alive_ob(o)]
+    seen, uniq = set(), []
+    for o in reversed(obs):  # ដក Order Block ដែលដូចគ្នាចេញ (រក្សាថ្មីបំផុត)
+        key = (o["d"], round(o["lo"], 2), round(o["hi"], 2))
+        if key not in seen:
+            seen.add(key)
+            uniq.append(o)
+    obs = list(reversed(uniq))[-4:]
 
     fvgs = []
     for i in range(2, n):
@@ -201,8 +208,10 @@ def analyze(D):
         e = events[-1]
         score += e["d"] * 2
         why.append(f"រចនាសម្ព័ន្ធ៖ {e['t']} {'ឡើង' if e['d'] > 0 else 'ចុះ'} ត្រង់ {e['p']:.2f}")
+    ob_hit = set()
     for o in obs:
-        if o["lo"] - tol <= price <= o["hi"] + tol:
+        if o["lo"] - tol <= price <= o["hi"] + tol and o["d"] not in ob_hit:
+            ob_hit.add(o["d"])  # រាប់ម្តងគត់ក្នុងមួយទិស
             score += o["d"] * 2
             why.append(f"តម្លៃក្នុង {'Bullish' if o['d'] > 0 else 'Bearish'} Order Block ({o['lo']:.2f}–{o['hi']:.2f})")
     for f in fvgs:
@@ -236,8 +245,7 @@ def analyze(D):
         for o in obs:
             if o["d"] == d and o["lo"] - tol <= price <= o["hi"] + tol:
                 r2 = price - (o["lo"] - A * .2) if d > 0 else (o["hi"] + A * .2) - price
-                if r2 > A * .5:
-                    risk = r2
+                risk = max(r2, A * 1.0)  # SL យ៉ាងតិច 1 ATR
         res.update(sl=price - d * risk, tp1=price + d * risk * 2, tp2=price + d * risk * 3)
     return res
 
